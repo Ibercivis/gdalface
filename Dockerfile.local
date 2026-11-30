@@ -1,15 +1,18 @@
 # Local development image. Not used in production.
 #
 # Python 3.12 matches the virtualenvs on the production host, so a dependency
-# that resolves here resolves there too. gdal-bin provides the gdal_translate
-# and gdalwarp binaries that georeferencing/views.py shells out to.
+# that resolves here resolves there too.
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
+# gdal-bin provides the gdal_translate and gdalwarp binaries that
+# georeferencing/views.py shells out to. gettext provides the msgfmt that
+# `compilemessages` runs; see local_dev/entrypoint.sh.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gdal-bin \
+        gettext \
         libpq5 \
         curl \
     && rm -rf /var/lib/apt/lists/*
@@ -24,3 +27,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r /app/requirements.txt
 
 EXPOSE 8000
+
+# Lives outside /app so the checkout mounted there does not hide it.
+COPY local_dev/entrypoint.sh /usr/local/bin/entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

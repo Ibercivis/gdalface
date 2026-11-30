@@ -4043,3 +4043,32 @@ msgstr "Las flechas y las cifras en verde muestran el cambio en una ventana móv
 #: frontend/templates/ranking.html
 msgid "Places gained or lost in the last 7 days"
 msgstr "Puestos ganados o perdidos en los últimos 7 días"
+
+#: templates/account/signup_closed.html
+msgid "Sign up with an Ibercivis account"
+msgstr "Regístrate con una cuenta de Ibercivis"
+
+#: templates/account/signup_closed.html
+msgid "This site no longer creates accounts of its own."
+msgstr "Este sitio ya no crea cuentas propias."
+
+#: templates/account/signup_closed.html
+#, python-format
+msgid "Sign in with your %(name)s account"
+msgstr "Inicia sesión con tu cuenta de %(name)s"
+
+#: templates/account/signup_closed.html
+msgid "One Ibercivis account signs you in here and at the other Ibercivis citizen science sites, and it is how new accounts are made now. It is a separate account from one you already have here: it starts empty, without the georeferencing you have done. And an Ibercivis account at an address you already sign in with here cannot sign you in — your password is still the way in."
+msgstr "Una cuenta de Ibercivis te permite iniciar sesión aquí y en los demás sitios de ciencia ciudadana de Ibercivis, y es como se crean las cuentas nuevas. Es una cuenta distinta de la que ya tengas aquí: empieza vacía, sin las fotos que hayas georreferenciado. Y una cuenta de Ibercivis con una dirección con la que ya inicias sesión aquí no te dará acceso: tu contraseña sigue siendo la manera de entrar."
+
+#: templates/account/signup_closed.html
+msgid "Already signing in with an email address and a password?"
+msgstr "¿Ya inicias sesión con un correo electrónico y una contraseña?"
+
+#: templates/account/signup_closed.html
+msgid "That keeps working."
+msgstr "Sigue funcionando."
+
+#: user_profile/templates/user.html
+msgid "Ibercivis account"
+msgstr "Cuenta de Ibercivis"
