@@ -7,8 +7,8 @@ The environment itself is additive: `Dockerfile.local`, `docker-compose.local.ym
 deployment reads is changed by any of it.
 
 Signing in with an Ibercivis account, further down, is not additive — it is a change to the site,
-and it touches `gdalface/settings.py`, `requirements.txt`, the sign-in templates and the personal
-area. That section says what it changes.
+and it touches `gdalface/settings.py`, `requirements.txt`, the sign-in templates, the personal
+area and the Spanish catalogue. That section says what it changes.
 
 ## Why there is no production data in here
 
@@ -53,6 +53,15 @@ If something already holds port 8000, set `WEB_PORT` for every command in the se
 export WEB_PORT=8010
 docker compose -f docker-compose.local.yml up -d
 ```
+
+## Languages
+
+The site answers in the language the browser asks for, from the catalogues in `locale/` — eight of
+them, Spanish included. A string missing from the catalogue for that language renders in English,
+and no catalogue here is complete.
+
+The catalogues are compiled when the container starts, so a `.po` you edit takes effect on the next
+`restart` and not before.
 
 ## What the sample contains
 
@@ -210,7 +219,8 @@ What it changes in the site:
   route and no token endpoint, and no `dj-rest-auth` or equivalent is installed. So closing the
   form closes the only door there was.
 
-The cases are in `gdalface/tests_ibercivis_account.py` and `user_profile/tests.py`:
+The cases are in `gdalface/tests_ibercivis_account.py`, `user_profile/tests.py` and
+`gdalface/tests_signup_page_in_spanish.py`:
 
 ```bash
 docker compose -f docker-compose.local.yml exec web python manage.py test
@@ -250,6 +260,12 @@ setup, and none is fixed by it — the local environment works around the first 
 5. **`drf-yasg` 1.21.7 imports `pkg_resources`**, which pip no longer installs by default on Python
    3.12. `Dockerfile.local` asks for `setuptools<81` explicitly. A production venv created before
    this change still has it, so the matching deployment has not noticed yet.
+
+6. **No page declares the language it is served in.** A template either hardcodes
+   `<html lang="en">`, whatever the browser asked for, or writes `{{ LANGUAGE_CODE }}`, which
+   renders empty because the `i18n` context processor is not in `TEMPLATES`. The sign-in pages are
+   left as they are: correcting one page is a new inconsistency, and correcting them all is one
+   change across the whole template tree.
 
 ## Limits of the local instance
 
