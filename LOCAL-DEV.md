@@ -262,7 +262,7 @@ setup. The first is fixed here; the second the local environment works around; t
    `gettext` and the gdal binaries, runs `collectstatic` — `settings.py` serves static files
    through `ManifestStaticFilesStorage`, which 500s every template until the manifest exists — and
    `compilemessages`. It is green there: `pylint` 8.01 against the `fail-under=7.5` in `.pylintrc`,
-   and 179 tests passing.
+   and the whole suite passing.
 
 4. **The `PENDING` queue drains as you work.** Handing a task out moves it off `PENDING`, so a
    short sample runs out sooner than you expect. Re-run `seed_local` to refill it, or seed with
