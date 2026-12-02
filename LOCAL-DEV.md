@@ -234,18 +234,14 @@ These are pre-existing and reproduce on a fresh clone of `main`. None of them is
 setup. The first is fixed here; the second the local environment works around; the rest stand.
 
 1. **A challenge page and `/contact` returned 500 on any fresh clone — fixed on this branch.**
-   Both templates did `{% include '_google_analytics.html' %}`, and `.gitignore` excludes that
-   path: it carries the site's own tracking snippet and lives only on the host that serves the
-   site. So the include raised `TemplateDoesNotExist` on any other machine, and that was every
-   error the CI suite reported.
+   Both templates included `_google_analytics.html`, a path `.gitignore` excludes;
+   `frontend/templatetags/optional_includes.py` says why, and they now go through
+   `{% include_if_present %}` instead. That was every error the CI suite reported.
 
-   They now do `{% include_if_present %}`, from `frontend/templatetags/optional_includes.py`: the
-   snippet renders where it is installed and nothing where it is not, and an error raised *inside*
-   one that is there still propagates. **Production is unchanged and there is nothing to reconcile
-   on the server** — the ignored path is neither added nor moved. A tracked copy would have been
-   the other way to go, and it is the wrong one: `templates/` is searched before an app's own
-   directory, so a committed stand-in would shadow the real snippet and switch the site's analytics
-   off.
+   **Nothing on the serving host changes and there is nothing to reconcile there** — the ignored
+   path is neither added nor moved. A committed stand-in was the other way to go and it is the
+   wrong one: `BASE_DIR / 'templates'` is searched before an app's own directory, so a tracked copy
+   would shadow the real snippet and switch the site's analytics off on the next deploy.
 
 2. **`NASA_API_KEY` has no default**, so four of the application's own tests in
    `georeferencing/test_import_task_list.py` error out where the variable is unset. They build the

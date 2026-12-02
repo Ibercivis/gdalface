@@ -386,8 +386,7 @@ class LocatedMapTests(TestCase):
 class IncludeIfPresentTests(TestCase):
     """The tag `contact.html` and `challenge_detail.html` load the snippet through.
 
-    `_google_analytics.html` is in `.gitignore` and exists only on the host that
-    serves the site, so the page has to render with it and without it.
+    Both directions, because both happen; `optional_includes` says when which.
     """
 
     def _render(self):
