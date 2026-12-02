@@ -25,12 +25,10 @@ jobs:
           - 6379:6379
         options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
     env:
-      # Not a key, and nothing in the suite reaches NASA with it. It exists
-      # because `config('NASA_API_KEY')` has no default, so four of this
-      # project's own tests in georeferencing/test_import_task_list.py error
-      # out in its absence -- they read a cache directory they build themselves
-      # and never make a request. docker-compose.local.yml passes the same
-      # placeholder for the same reason.
+      # Not a key, and nothing in the suite reaches NASA with it.
+      # `config('NASA_API_KEY')` has no default and four tests in
+      # georeferencing/test_import_task_list.py read it.
+      # docker-compose.local.yml carries the same placeholder and says why.
       NASA_API_KEY: ci-not-a-real-key
 
     steps:
