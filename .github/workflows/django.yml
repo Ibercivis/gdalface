@@ -54,6 +54,23 @@ jobs:
       run: |
         pylint $(git ls-files '*.py')
 
+    - name: Collect static files
+      # settings.py serves static files through ManifestStaticFilesStorage,
+      # which resolves every {% static %} tag through staticfiles.json and
+      # raises when a name is missing from it. Nothing writes that file but
+      # collectstatic, so without this step every page that renders a template
+      # answers 500 -- which is what 55 of the errors in this suite were.
+      run: |
+        python manage.py collectstatic --noinput
+
+    - name: Compile message catalogues
+      # The repository tracks locale/<lang>/LC_MESSAGES/django.po and Django
+      # reads only the .mo beside it, so an untranslated page is what the suite
+      # sees until this runs. local_dev/entrypoint.sh does the same thing for
+      # the same reason.
+      run: |
+        python manage.py compilemessages
+
     - name: Run Tests
       run: |
         python manage.py test
