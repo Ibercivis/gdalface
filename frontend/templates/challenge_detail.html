@@ -1,13 +1,14 @@
 {% load static %}
 {% load bootstrap5 %}
 {% load i18n %}
+{% load optional_includes %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Lost At Night | {{ challenge.name }}</title>
-    {% include '_google_analytics.html' %}
+    {% include_if_present '_google_analytics.html' %}
     {% bootstrap_css %}
     <link rel="icon" href="{% static 'img/logo-lost.png' %}" type="image/png">
     <link rel="alternate icon" href="{% static 'img/logo-lost.png' %}" type="image/png">

@@ -231,27 +231,33 @@ They talk to no network and need no sign-in service, so they run in this stack a
 ## Known issues in the application, found while setting this up
 
 These are pre-existing and reproduce on a fresh clone of `main`. None of them is caused by this
-setup, and none is fixed by it — the local environment works around the first two only.
+setup. The first is fixed here; the second the local environment works around; the rest stand.
 
-1. **A challenge page and `/contact` return 500 on any fresh clone.** Both templates do
-   `{% include '_google_analytics.html' %}`, but that template is not in the repository; it exists
-   only on the production host, untracked. `local_dev/templates/` holds a no-op stand-in that is
-   reachable only through `settings_local`, so the two pages work here while the gap stays visible.
-   Note for whoever fixes it properly: adding a tracked copy will collide with the untracked file
-   already on the server, and that deploy needs a hand.
+1. **A challenge page and `/contact` returned 500 on any fresh clone — fixed on this branch.**
+   Both templates included `_google_analytics.html`, a path `.gitignore` excludes;
+   `frontend/templatetags/optional_includes.py` says why, and they now go through
+   `{% include_if_present %}` instead. That was every error the CI suite reported.
+
+   **Nothing on the serving host changes and there is nothing to reconcile there** — the ignored
+   path is neither added nor moved. A committed stand-in was the other way to go and it is the
+   wrong one: `BASE_DIR / 'templates'` is searched before an app's own directory, so a tracked copy
+   would shadow the real snippet and switch the site's analytics off on the next deploy.
 
 2. **`NASA_API_KEY` has no default**, so four of the application's own tests in
-   `georeferencing/test_import_task_list.py` error out where the variable is unset — including in
-   CI, if CI ever reaches them. They build the cache directory they read and make no request, so
-   `docker-compose.local.yml` hands them a placeholder and the whole suite runs green here. The
-   catalogue commands (`fetch_nasa_cache`, `enrich_images`, `import_task_list`) do make real
-   requests and need a real key.
+   `georeferencing/test_import_task_list.py` error out where the variable is unset. They build the
+   cache directory they read and make no request, so `docker-compose.local.yml` and
+   `.github/workflows/django.yml` both hand them a placeholder. The catalogue commands
+   (`fetch_nasa_cache`, `enrich_images`, `import_task_list`) do make real requests and need a real
+   key.
 
-3. **The Django CI workflow fails before it runs anything.** `.github/workflows/django.yml` passes
-   `${{ matrix.python-version }}` to `actions/setup-python` without declaring a matrix, so the job
-   dies in "Set up job" and neither `pylint` nor the test suite has run on `main` — the run for
-   `main`'s latest commit is red for that reason alone. Both pass locally on this branch:
-   `pylint $(git ls-files '*.py')` scores 8.00 against the `fail-under=7.5` in `.pylintrc`.
+3. **On `main`, the Django CI workflow still fails before it runs anything.** Two causes, either
+   of which is enough: it asks for `actions/cache@v2`, which GitHub has closed down and fails any
+   run that requests, and it passes `${{ matrix.python-version }}` to `actions/setup-python`
+   without declaring a matrix. The job dies in "Set up job", so neither `pylint` nor the test suite
+   has ever run on `main`. Both are fixed on this branch, where the workflow also installs
+   `gettext` and the gdal binaries, runs `collectstatic` — `settings.py` serves static files
+   through `ManifestStaticFilesStorage`, which 500s every template until the manifest exists — and
+   `compilemessages`. It is green there, `pylint` and the suite both.
 
 4. **The `PENDING` queue drains as you work.** Handing a task out moves it off `PENDING`, so a
    short sample runs out sooner than you expect. Re-run `seed_local` to refill it, or seed with

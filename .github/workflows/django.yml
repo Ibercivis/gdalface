@@ -2,9 +2,9 @@ name: Django CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "federation" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "federation" ]
 
 jobs:
   build:
@@ -24,30 +24,67 @@ jobs:
         ports:
           - 6379:6379
         options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
+    env:
+      # Not a key, and nothing in the suite reaches NASA with it.
+      # `config('NASA_API_KEY')` has no default and four tests in
+      # georeferencing/test_import_task_list.py read it.
+      # docker-compose.local.yml carries the same placeholder and says why.
+      NASA_API_KEY: ci-not-a-real-key
+
     steps:
     - uses: actions/checkout@v4
-    
-    - name: Cache pip
-      uses: actions/cache@v2
-      with:
-        path: ~/.cache/pip
-        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
-        restore-keys: |
-          ${{ runner.os }}-pip-
 
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
+    - name: Install system libraries
+      # gettext provides the msgfmt that `compilemessages` runs; the runner
+      # image carries neither it nor the gdal binaries that
+      # georeferencing/views.py and the overlay builder shell out to.
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends gdal-bin gettext
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
       with:
-        python-version: ${{ matrix.python-version }}
+        # The version the production virtualenvs run (Dockerfile.local says the
+        # same). This step read `matrix.python-version`, and the job declares no
+        # matrix, so the version asked for was the empty string.
+        python-version: "3.12"
+        # Replaces the separate actions/cache step this job used to carry.
+        # actions/cache v2 is closed down: GitHub fails any run that asks for
+        # it, which is why this workflow died in 6 seconds without reaching a
+        # single step.
+        cache: pip
 
     - name: Install Dependencies
+      # drf-yasg imports `pkg_resources`, which pip no longer installs by
+      # default on Python 3.12, so setuptools has to be asked for explicitly --
+      # the same line Dockerfile.local carries, for the same reason. Without it
+      # both pylint and the suite stop at that import.
       run: |
         python -m pip install --upgrade pip
+        pip install "setuptools<81"
         pip install -r requirements.txt
 
     - name : Analysing the code with pylint
       run: |
         pylint $(git ls-files '*.py')
+
+    - name: Collect static files
+      # settings.py serves static files through ManifestStaticFilesStorage,
+      # which resolves every {% static %} tag through staticfiles.json and
+      # raises when a name is missing from it. Nothing writes that file but
+      # collectstatic, so without this step every page that renders a template
+      # answers 500 -- which is what 55 of the errors in this suite were.
+      run: |
+        python manage.py collectstatic --noinput
+
+    - name: Compile message catalogues
+      # The repository tracks locale/<lang>/LC_MESSAGES/django.po and Django
+      # reads only the .mo beside it, so an untranslated page is what the suite
+      # sees until this runs. local_dev/entrypoint.sh does the same thing for
+      # the same reason.
+      run: |
+        python manage.py compilemessages
 
     - name: Run Tests
       run: |
