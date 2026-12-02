@@ -18,15 +18,9 @@ or per command:
 from decouple import config
 
 from .settings import *  # noqa: F401,F403
-from .settings import BASE_DIR, CACHES, RQ_QUEUES, TEMPLATES  # noqa: F401
+from .settings import CACHES, RQ_QUEUES  # noqa: F401
 
 DEBUG = True
-
-# `challenge_detail.html` and `contact.html` include `_google_analytics.html`,
-# which is not in the repository, so both pages return 500 on a fresh clone. A no-op
-# stand-in under local_dev/templates/ keeps them working here without changing
-# the shared templates.
-TEMPLATES[0]["DIRS"] = [BASE_DIR / "local_dev" / "templates", *TEMPLATES[0]["DIRS"]]
 
 # A value that is local to this file and used nowhere else. Production reads its
 # own key from the environment.

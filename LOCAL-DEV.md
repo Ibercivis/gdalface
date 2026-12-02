@@ -231,18 +231,21 @@ They talk to no network and need no sign-in service, so they run in this stack a
 ## Known issues in the application, found while setting this up
 
 These are pre-existing and reproduce on a fresh clone of `main`. None of them is caused by this
-setup, and none is fixed by it — the local environment works around the first two only.
+setup. The first is fixed here; the second the local environment works around; the rest stand.
 
-1. **A challenge page and `/contact` return 500 on any fresh clone.** Both templates do
-   `{% include '_google_analytics.html' %}`, but that template is not in the repository; it exists
-   only on the production host, untracked. `local_dev/templates/` holds a no-op stand-in that is
-   reachable only through `settings_local`, so the two pages work here while the gap stays visible.
-   Note for whoever fixes it properly: adding a tracked copy will collide with the untracked file
-   already on the server, and that deploy needs a hand.
+1. **A challenge page and `/contact` returned 500 on any fresh clone — fixed on this branch.**
+   Both templates did `{% include '_google_analytics.html' %}`, and `.gitignore` excludes that
+   path: it carries the site's own tracking snippet and lives only on the host that serves the
+   site. So the include raised `TemplateDoesNotExist` on any other machine, and that was every
+   error the CI suite reported.
 
-   **This is the one thing between the CI suite and green**, because CI runs under
-   `gdalface.settings` and so reaches no stand-in: the 16 errors it reports are all this template,
-   and nothing else.
+   They now do `{% include_if_present %}`, from `frontend/templatetags/optional_includes.py`: the
+   snippet renders where it is installed and nothing where it is not, and an error raised *inside*
+   one that is there still propagates. **Production is unchanged and there is nothing to reconcile
+   on the server** — the ignored path is neither added nor moved. A tracked copy would have been
+   the other way to go, and it is the wrong one: `templates/` is searched before an app's own
+   directory, so a committed stand-in would shadow the real snippet and switch the site's analytics
+   off.
 
 2. **`NASA_API_KEY` has no default**, so four of the application's own tests in
    `georeferencing/test_import_task_list.py` error out where the variable is unset. They build the
@@ -258,8 +261,8 @@ setup, and none is fixed by it — the local environment works around the first 
    has ever run on `main`. Both are fixed on this branch, where the workflow also installs
    `gettext` and the gdal binaries, runs `collectstatic` — `settings.py` serves static files
    through `ManifestStaticFilesStorage`, which 500s every template until the manifest exists — and
-   `compilemessages`. What it reports there: `pylint` 8.01 against the `fail-under=7.5` in
-   `.pylintrc`, and 179 tests with the 16 errors of issue 1 above.
+   `compilemessages`. It is green there: `pylint` 8.01 against the `fail-under=7.5` in `.pylintrc`,
+   and 179 tests passing.
 
 4. **The `PENDING` queue drains as you work.** Handing a task out moves it off `PENDING`, so a
    short sample runs out sooner than you expect. Re-run `seed_local` to refill it, or seed with

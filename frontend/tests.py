@@ -1,10 +1,14 @@
 """
 Tests for the frontend app, mostly the contact-form anti-spam layers.
 """
+import tempfile
 import time
+from pathlib import Path
 from unittest import mock
 
+from django.conf import settings
 from django.core import mail, signing
+from django.template import Context, Template
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -377,3 +381,28 @@ class LocatedMapTests(TestCase):
         r = self.client.get('/')
         self.assertContains(r, 'id="home-map"')
         self.assertContains(r, 'href="/#map-section"')
+
+
+class IncludeIfPresentTests(TestCase):
+    """The tag `contact.html` and `challenge_detail.html` load the snippet through.
+
+    `_google_analytics.html` is in `.gitignore` and exists only on the host that
+    serves the site, so the page has to render with it and without it.
+    """
+
+    def _render(self):
+        return Template(
+            "{% load optional_includes %}"
+            "{% include_if_present '_google_analytics.html' %}"
+        ).render(Context({}))
+
+    def test_nothing_is_rendered_where_the_snippet_is_not_installed(self):
+        self.assertEqual(self._render(), '')
+
+    def test_the_snippet_is_rendered_where_it_is(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, '_google_analytics.html').write_text(
+                '<script>tracking()</script>', encoding='utf-8')
+            with override_settings(
+                    TEMPLATES=[{**settings.TEMPLATES[0], 'DIRS': [folder]}]):
+                self.assertEqual(self._render(), '<script>tracking()</script>')
