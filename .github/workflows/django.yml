@@ -27,18 +27,18 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     
-    - name: Cache pip
-      uses: actions/cache@v2
+    - name: Set up Python
+      uses: actions/setup-python@v5
       with:
-        path: ~/.cache/pip
-        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
-        restore-keys: |
-          ${{ runner.os }}-pip-
-
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
-      with:
-        python-version: ${{ matrix.python-version }}
+        # The version the production virtualenvs run (Dockerfile.local says the
+        # same). This step read `matrix.python-version`, and the job declares no
+        # matrix, so the version asked for was the empty string.
+        python-version: "3.12"
+        # Replaces the separate actions/cache step this job used to carry.
+        # actions/cache v2 is closed down: GitHub fails any run that asks for
+        # it, which is why this workflow died in 6 seconds without reaching a
+        # single step.
+        cache: pip
 
     - name: Install Dependencies
       run: |
