@@ -24,9 +24,26 @@ jobs:
         ports:
           - 6379:6379
         options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
+    env:
+      # Not a key, and nothing in the suite reaches NASA with it. It exists
+      # because `config('NASA_API_KEY')` has no default, so four of this
+      # project's own tests in georeferencing/test_import_task_list.py error
+      # out in its absence -- they read a cache directory they build themselves
+      # and never make a request. docker-compose.local.yml passes the same
+      # placeholder for the same reason.
+      NASA_API_KEY: ci-not-a-real-key
+
     steps:
     - uses: actions/checkout@v4
-    
+
+    - name: Install system libraries
+      # gettext provides the msgfmt that `compilemessages` runs; the runner
+      # image carries neither it nor the gdal binaries that
+      # georeferencing/views.py and the overlay builder shell out to.
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends gdal-bin gettext
+
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
