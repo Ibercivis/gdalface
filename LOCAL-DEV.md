@@ -240,18 +240,26 @@ setup, and none is fixed by it — the local environment works around the first 
    Note for whoever fixes it properly: adding a tracked copy will collide with the untracked file
    already on the server, and that deploy needs a hand.
 
-2. **`NASA_API_KEY` has no default**, so four of the application's own tests in
-   `georeferencing/test_import_task_list.py` error out where the variable is unset — including in
-   CI, if CI ever reaches them. They build the cache directory they read and make no request, so
-   `docker-compose.local.yml` hands them a placeholder and the whole suite runs green here. The
-   catalogue commands (`fetch_nasa_cache`, `enrich_images`, `import_task_list`) do make real
-   requests and need a real key.
+   **This is the one thing between the CI suite and green**, because CI runs under
+   `gdalface.settings` and so reaches no stand-in: the 16 errors it reports are all this template,
+   and nothing else.
 
-3. **The Django CI workflow fails before it runs anything.** `.github/workflows/django.yml` passes
-   `${{ matrix.python-version }}` to `actions/setup-python` without declaring a matrix, so the job
-   dies in "Set up job" and neither `pylint` nor the test suite has run on `main` — the run for
-   `main`'s latest commit is red for that reason alone. Both pass locally on this branch:
-   `pylint $(git ls-files '*.py')` scores 8.00 against the `fail-under=7.5` in `.pylintrc`.
+2. **`NASA_API_KEY` has no default**, so four of the application's own tests in
+   `georeferencing/test_import_task_list.py` error out where the variable is unset. They build the
+   cache directory they read and make no request, so `docker-compose.local.yml` and
+   `.github/workflows/django.yml` both hand them a placeholder. The catalogue commands
+   (`fetch_nasa_cache`, `enrich_images`, `import_task_list`) do make real requests and need a real
+   key.
+
+3. **On `main`, the Django CI workflow still fails before it runs anything.** Two causes, either
+   of which is enough: it asks for `actions/cache@v2`, which GitHub has closed down and fails any
+   run that requests, and it passes `${{ matrix.python-version }}` to `actions/setup-python`
+   without declaring a matrix. The job dies in "Set up job", so neither `pylint` nor the test suite
+   has ever run on `main`. Both are fixed on this branch, where the workflow also installs
+   `gettext` and the gdal binaries, runs `collectstatic` — `settings.py` serves static files
+   through `ManifestStaticFilesStorage`, which 500s every template until the manifest exists — and
+   `compilemessages`. What it reports there: `pylint` 8.01 against the `fail-under=7.5` in
+   `.pylintrc`, and 179 tests with the 16 errors of issue 1 above.
 
 4. **The `PENDING` queue drains as you work.** Handing a task out moves it off `PENDING`, so a
    short sample runs out sooner than you expect. Re-run `seed_local` to refill it, or seed with
