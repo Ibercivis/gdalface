@@ -201,7 +201,7 @@ What it changes in the site:
   signs out without asking only when handed the ID token it issued, and allauth keeps none, so
   `gdalface/urls.py` answers the sign-in callback ahead of allauth with a view in
   `gdalface/adapters.py` that keeps it. A session that kept no token, a password sign-in among
-  them, signs out of this site alone.
+  them, signs out of this site alone. Deleting the account signs out the same way.
 - **An address already in use here gets no second account, and no first one either.** An address
   is one account on this site, so somebody who already signs in with a password cannot arrive at
   the same address from Ibercivis and be handed a second one: nobody is signed in, nothing is
