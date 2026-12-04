@@ -18,7 +18,10 @@ jobs:
           POSTGRES_DB: gdalface
         ports:
           - 5432:5432
-        options: --health-cmd=pg_isready --health-interval=10s --health-timeout=5s --health-retries=5
+        # The check asks over TCP, for the reason docker-compose.local.yml
+        # gives: that is how the tests connect. Failures in the start period
+        # spend no retry.
+        options: --health-cmd="pg_isready -h 127.0.0.1 -U gdalface -d gdalface" --health-interval=10s --health-timeout=5s --health-retries=5 --health-start-period=60s
       redis:
         image: redis
         ports:
