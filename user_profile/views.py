@@ -14,6 +14,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth import logout
+from allauth.account.adapter import get_adapter as get_account_adapter
 from datetime import date
 from django.utils import timezone
 from django.utils.translation import gettext as _, ngettext
@@ -778,14 +779,19 @@ def delete_account(request):
         # Establecer como NULL el campo assignedUser en todos los registros asociados
         # en lugar de eliminarlos o transferirlos a otro usuario
         GeoAttempt.objects.filter(assignedUser=user).update(assignedUser=None)
-        
+
+        # Where signing out sends the person: the Ibercivis sign-out for an
+        # account that arrived from there (gdalface/adapters.py says why).
+        # Read now, because signing out empties the session it is kept in.
+        after = get_account_adapter(request).get_logout_redirect_url(request)
+
         # Desconectar al usuario
         logout(request)
-        
+
         # Eliminar el usuario y toda su información relacionada
         user.delete()
         messages.success(request, _("Your account has been permanently deleted."))
-        return redirect('index')
+        return redirect(after)
 
     return render(request, 'delete_account.html')
 

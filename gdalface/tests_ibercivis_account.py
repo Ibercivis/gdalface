@@ -497,6 +497,34 @@ class SigningOut(SignInCase):
         self.assertRedirects(response, "/", fetch_redirect_response=False)
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    def test_deleting_the_account_ends_at_the_sign_in_service_too(self):
+        """Deleting the account signs out as well, and the same way.
+
+        Otherwise the next press of the Ibercivis button signs whoever is at
+        the keyboard straight back in, into a brand new account.
+        """
+        id_token = self.sign_in_through_ibercivis()
+
+        response = self.client.post("/user-profile/delete/")
+
+        where = urlparse(response["Location"])
+        self.assertEqual(
+            f"{where.scheme}://{where.netloc}{where.path}",
+            IBERCIVIS_DISCOVERY["end_session_endpoint"],
+        )
+        self.assertEqual(parse_qs(where.query)["id_token_hint"], [id_token])
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(User.objects.filter(email=IBERCIVIS_SAYS["email"]).exists())
+
+    def test_deleting_an_account_that_signed_in_with_its_password_goes_home(self):
+        self.sign_in_with_password()
+
+        response = self.client.post("/user-profile/delete/")
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(User.objects.filter(username="volunteer9").exists())
+
 
 @override_settings(SOCIALACCOUNT_PROVIDERS={})
 class WithNoIbercivisAccountConfigured(SignInCase):
