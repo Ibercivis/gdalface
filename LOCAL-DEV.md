@@ -196,6 +196,12 @@ What it changes in the site:
   string on every Ibercivis site, which is the point of it, and it is the only thing the site
   stores about the account: nothing says which Google, ORCID or password the person used.
 - An account created this way has **no password on this site** to recover or to lose.
+- **Signing out ends the Ibercivis session too**, or the next press of the Ibercivis button, here or
+  at another Ibercivis site, would sign whoever is at the keyboard straight back in. The service
+  signs out without asking only when handed the ID token it issued, and allauth keeps none, so
+  `gdalface/urls.py` answers the sign-in callback ahead of allauth with a view in
+  `gdalface/adapters.py` that keeps it. A session that kept no token, a password sign-in among
+  them, signs out of this site alone.
 - **An address already in use here gets no second account, and no first one either.** An address
   is one account on this site, so somebody who already signs in with a password cannot arrive at
   the same address from Ibercivis and be handed a second one: nobody is signed in, nothing is

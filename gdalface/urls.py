@@ -21,6 +21,8 @@ from rest_framework import permissions
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
 
+from gdalface.adapters import openid_connect_callback
+
 
 api_schema_view = get_schema_view( # pylint: disable=invalid-name
     openapi.Info(
@@ -40,6 +42,10 @@ urlpatterns = [
     path('i18n/', include('django.conf.urls.i18n')),
     path('django-rq/', include('django_rq.urls')),  # Add this for django_rq
     path('api/v1/', include('georeferencing.urls')),  # Adjust the path to your app's API
+    # Ahead of allauth's own, which answers the same address and keeps no
+    # ID token: signing out needs it (gdalface/adapters.py says why).
+    path('accounts/oidc/<str:provider_id>/login/callback/',
+         openid_connect_callback),
     path('accounts/', include('allauth.urls')),  # Add this for allauth
     path('user-profile/', include('user_profile.urls')),  # Add this for user_profile
     # GDPR / consent endpoints (declared in user_profile.views).
