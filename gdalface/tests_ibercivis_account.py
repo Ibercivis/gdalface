@@ -4,8 +4,9 @@ Signing in with an Ibercivis account.
 Lost at Night accepts a second way in: the shared sign-in service the Ibercivis
 citizen science sites use. These tests cover what that costs the sign-in pages
 the site already had — the local sign-up form is closed, and the
-email-and-password sign-in is untouched — and what arriving from Ibercivis
-leaves behind in the database.
+email-and-password sign-in is untouched — what arriving from Ibercivis
+leaves behind in the database, and signing out of the service as well as of
+this site.
 
 They are deliberately offline: no case here talks to the sign-in service. What
 they assert is this site's own behaviour, given an Ibercivis account
@@ -16,8 +17,14 @@ two sites in a browser lives with the sign-in service.
 # say the same thing twice.
 # pylint: disable=missing-function-docstring
 
+import json
 import re
+import time
+from unittest import mock
+from urllib.parse import parse_qs, urlparse
 
+import jwt
+import requests
 from allauth.account.models import EmailAddress
 from allauth.core import context
 from allauth.socialaccount.adapter import get_adapter as get_social_adapter
@@ -310,6 +317,185 @@ class TheWayInThatAlreadyExisted(SignInCase):
 
         self.assertNotIn(SESSION_KEY, self.client.session)
         self.assertEqual(len(mail.outbox), 1)
+
+
+# Where the sign-in service says its pieces are, in the shape of the discovery
+# document it publishes. Only the addresses this site reads are here.
+IBERCIVIS_ISSUER = "http://ibercivis.test/realms/citsci"
+IBERCIVIS_DISCOVERY = {
+    "issuer": IBERCIVIS_ISSUER,
+    "authorization_endpoint": f"{IBERCIVIS_ISSUER}/protocol/openid-connect/auth",
+    "token_endpoint": f"{IBERCIVIS_ISSUER}/protocol/openid-connect/token",
+    "userinfo_endpoint": f"{IBERCIVIS_ISSUER}/protocol/openid-connect/userinfo",
+    "jwks_uri": f"{IBERCIVIS_ISSUER}/protocol/openid-connect/certs",
+    "end_session_endpoint": f"{IBERCIVIS_ISSUER}/protocol/openid-connect/logout",
+    "token_endpoint_auth_methods_supported": ["client_secret_post"],
+}
+
+
+def json_answer(body):
+    """A `requests` response carrying `body` as JSON, the way a server sends it."""
+    answer = requests.Response()
+    answer.status_code = 200
+    answer.headers["content-type"] = "application/json"
+    answer._content = json.dumps(body).encode()  # pylint: disable=protected-access
+    return answer
+
+
+def an_id_token(**claims):
+    """An ID token as the sign-in service issues one, for `IBERCIVIS_SAYS`.
+
+    It is signed with a key nobody checks: allauth skips the signature of a
+    token it fetched itself over TLS, as OpenID Connect allows, and checks the
+    issuer, the audience and the expiry instead.
+    """
+    now = int(time.time())
+    return jwt.encode(
+        {**IBERCIVIS_SAYS, "iss": IBERCIVIS_ISSUER, "aud": "lostatnight", "iat": now,
+         "exp": now + 300, **claims},
+        "a-key-nobody-checks",
+        algorithm="HS256",
+    )
+
+
+def the_sign_in_service(id_token):
+    """Stands in for the sign-in service, for the two requests a sign-in makes.
+
+    The site reads the discovery document and exchanges the code for tokens.
+    Anything else it asks for fails the case.
+    """
+
+    def answer(_session, method, url, **_kwargs):
+        if method == "GET" and url == f"{IBERCIVIS_ISSUER}/.well-known/openid-configuration":
+            return json_answer(IBERCIVIS_DISCOVERY)
+        if method == "POST" and url == IBERCIVIS_DISCOVERY["token_endpoint"]:
+            return json_answer(
+                {
+                    "access_token": "an-access-token",
+                    "token_type": "Bearer",
+                    "expires_in": 300,
+                    "id_token": id_token,
+                }
+            )
+        raise AssertionError(f"the site asked the sign-in service for {method} {url}")
+
+    return answer
+
+
+def nobody_answers(_session, method, url, **_kwargs):
+    """Every request the site makes fails, as it does when the service is down."""
+    raise requests.ConnectionError(f"{method} {url}: nobody answers")
+
+
+@override_settings(SOCIALACCOUNT_PROVIDERS=IBERCIVIS_ACCOUNT)
+class SigningOut(SignInCase):
+    """Signing out here signs out of the Ibercivis account too.
+
+    `gdalface/adapters.py` says why, and how.
+    """
+
+    def sign_in_with_password(self):
+        account = User.objects.create_user(
+            username="volunteer9", email="volunteer9@lostatnight.invalid", password=PASSWORD
+        )
+        self.client.force_login(account)
+
+    def sign_in_through_ibercivis(self, id_token=None):
+        """Sign in the way a browser does: out to the service and back."""
+        id_token = id_token or an_id_token()
+        with mock.patch.object(
+            requests.Session, "request", autospec=True, side_effect=the_sign_in_service(id_token)
+        ):
+            out = self.client.get(IBERCIVIS_SIGN_IN_PATH)
+            state = parse_qs(urlparse(out["Location"]).query)["state"][0]
+            self.client.get(
+                "/accounts/oidc/ibercivis/login/callback/",
+                {"code": "a-code", "state": state},
+            )
+        self.assertIn(SESSION_KEY, self.client.session)
+        return id_token
+
+    def sign_out(self):
+        return self.client.post("/accounts/logout/")
+
+    def test_it_ends_at_the_sign_in_service_with_the_id_token_and_the_site_root(self):
+        id_token = self.sign_in_through_ibercivis()
+
+        response = self.sign_out()
+
+        where = urlparse(response["Location"])
+        self.assertEqual(
+            f"{where.scheme}://{where.netloc}{where.path}",
+            IBERCIVIS_DISCOVERY["end_session_endpoint"],
+        )
+        self.assertEqual(
+            parse_qs(where.query),
+            {
+                "id_token_hint": [id_token],
+                # Exactly the address the service has on record for this site,
+                # which it compares as a string: no trailing slash.
+                "post_logout_redirect_uri": ["http://testserver"],
+            },
+        )
+
+    def test_it_ends_the_session_here_before_sending_the_person_on(self):
+        self.sign_in_through_ibercivis()
+
+        self.sign_out()
+
+        self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_a_service_nobody_can_reach_keeps_nobody_signed_in_here(self):
+        """Signing out asks the service nothing; the browser goes there after.
+
+        So a service that is down costs the person the page it would have
+        shown, and never the sign-out from this site.
+        """
+        self.sign_in_through_ibercivis()
+
+        with mock.patch.object(
+            requests.Session, "request", autospec=True, side_effect=nobody_answers
+        ):
+            response = self.sign_out()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_an_account_that_signed_in_with_its_password_goes_home(self):
+        self.sign_in_with_password()
+
+        response = self.sign_out()
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_an_id_token_the_site_refused_is_not_kept(self):
+        """Somebody already signed in here whose Ibercivis sign-in then failed.
+
+        They stay signed in as they were, and their sign-out must not carry a
+        token this site would not accept for signing in.
+        """
+        self.sign_in_with_password()
+        self.sign_in_through_ibercivis(an_id_token(aud="another-site"))
+
+        response = self.sign_out()
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+    def test_an_ibercivis_session_that_kept_no_id_token_goes_home(self):
+        """A session signed in without the token kept signs out of this site alone."""
+        account = User.objects.create_user(
+            username="arrived-earlier", email=IBERCIVIS_SAYS["email"]
+        )
+        SocialAccount.objects.create(
+            user=account, provider="ibercivis", uid=IBERCIVIS_SAYS["sub"]
+        )
+        self.client.force_login(account)
+
+        response = self.sign_out()
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertNotIn(SESSION_KEY, self.client.session)
 
 
 @override_settings(SOCIALACCOUNT_PROVIDERS={})
