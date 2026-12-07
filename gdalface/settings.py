@@ -83,6 +83,8 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    # Ends a sign-in SESSION_COOKIE_AGE after it began (gdalface/session_lifetime.py)
+    'gdalface.session_lifetime.SessionLifetimeMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 
@@ -251,6 +253,13 @@ AUTHENTICATION_BACKENDS = [
     # `allauth` specific authentication methods
     'allauth.account.auth_backends.AuthenticationBackend',
 ]
+# How long a browser stays signed in, counted from signing in: 10 hours,
+# because that is how long the Ibercivis account's own session lasts. A
+# session here that outlived it would keep somebody signed in on a shared
+# computer long after the Ibercivis account had let go, and signing in again
+# here is what asks the Ibercivis account again.
+SESSION_COOKIE_AGE = 10 * 60 * 60
+
 # Redirect after login/logout
 # Redirect to this URL after login
 LOGIN_REDIRECT_URL = '/'  # Redirige a la página principal después del inicio de sesión
