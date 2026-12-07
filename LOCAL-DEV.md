@@ -202,6 +202,14 @@ What it changes in the site:
   `gdalface/urls.py` answers the sign-in callback ahead of allauth with a view in
   `gdalface/adapters.py` that keeps it. A session that kept no token, a password sign-in among
   them, signs out of this site alone. Deleting the account signs out the same way.
+- **A browser stays signed in for 10 hours from signing in, however it signed in.** At Django's
+  default of two weeks, somebody who leaves a shared computer without signing out would stay signed
+  in here that long, whenever the Ibercivis account let go. `SESSION_COOKIE_AGE` holds the 10 hours,
+  and `gdalface/session_lifetime.py` says why the setting alone is not enough. "Remember me" keeps
+  the browser signed in across restarts, still within those 10 hours. A session already open when
+  this is deployed gets its 10 hours from its next request, so nobody is signed out on the spot. An
+  anonymous visitor's session ends after 10 idle hours too, so the tutorial log
+  (`TutorialEvent.session_key`) sees a visitor who returns the next day as a new one.
 - **An address already in use here gets no second account, and no first one either.** An address
   is one account on this site, so somebody who already signs in with a password cannot arrive at
   the same address from Ibercivis and be handed a second one: nobody is signed in, nothing is
@@ -225,8 +233,8 @@ What it changes in the site:
   route and no token endpoint, and no `dj-rest-auth` or equivalent is installed. So closing the
   form closes the only door there was.
 
-The cases are in `gdalface/tests_ibercivis_account.py`, `user_profile/tests.py` and
-`gdalface/tests_signup_page_in_spanish.py`:
+The cases are in `gdalface/tests_ibercivis_account.py`, `gdalface/tests_session_lifetime.py`,
+`user_profile/tests.py` and `gdalface/tests_signup_page_in_spanish.py`:
 
 ```bash
 docker compose -f docker-compose.local.yml exec web python manage.py test
