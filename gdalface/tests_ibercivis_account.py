@@ -212,6 +212,28 @@ class ArrivingWithAnIbercivisAccount(SignInCase):
         self.assertEqual(asked.get("code_challenge_method"), "S256")
         self.assertIn("code_challenge", asked)
 
+    def test_the_site_asks_to_be_sent_back_to_the_one_address_it_is_registered_with(self):
+        """The service sends the code back to one address, compared as a string.
+
+        That address is registered with the service as it stands, so it cannot
+        change here alone: a different provider id in `gdalface/settings.py`,
+        or an allauth that serves its callback under another path, and the
+        service refuses every sign-in with `Invalid parameter: redirect_uri`.
+        This case fails first.
+        """
+        with mock.patch.object(
+            requests.Session,
+            "request",
+            autospec=True,
+            side_effect=the_sign_in_service(an_id_token()),
+        ):
+            out = self.client.get(IBERCIVIS_SIGN_IN_PATH)
+
+        self.assertEqual(
+            parse_qs(urlparse(out["Location"]).query)["redirect_uri"],
+            ["http://testserver/accounts/oidc/ibercivis/login/callback/"],
+        )
+
     def test_the_identifier_is_the_key_and_the_address_is_not(self):
         first = self.arrive()
         second = self.arrive(email="renamed@lostatnight.invalid")
