@@ -87,14 +87,44 @@ def vouched_for(claims):
 def account_to_connect(email):
     """The one account at `email` that may be connected, or None.
 
-    This site's half of the evidence: allauth's confirmation of the email,
-    an `EmailAddress` row marked verified, on the account that holds it.
+    This site's half of the evidence is allauth's confirmation of the email:
+    an `EmailAddress` row marked verified, for that email, on the account
+    that holds it. An email nobody confirmed here is refused, with the
+    setting on or off.
+
+    A stored email is the same as `email` only if `iexact` finds it and
+    `lower()` agrees. `iexact` alone does not say so: PostgreSQL compares
+    `UPPER` of both, which turns a few letters that are not ASCII into ASCII
+    ones. `casefold()` does the same to one of them, and `lower()` alone does
+    it to another that `UPPER` leaves as it is. The rows at another email are
+    dropped before the rows are counted, so they do not count as holders.
+
+    Both tables must then name the same single account. allauth keeps its own
+    table unique, but not `auth_user`, so `A@` and `a@` can be two accounts
+    there. An email two accounts hold connects neither: picking one would pick
+    silently, so a person decides.
+
+    The account must also be active, and not connected to another Ibercivis
+    account already.
     """
-    holders = list(User.objects.filter(email__iexact=email)[:2])
+    holders = [
+        held
+        for held in User.objects.filter(email__iexact=email)
+        if held.email.lower() == email.lower()
+    ]
     if len(holders) != 1:
         return None
     [account] = holders
-    if not EmailAddress.objects.filter(user=account, email__iexact=email, verified=True).exists():
+    rows = [
+        row
+        for row in EmailAddress.objects.filter(email__iexact=email)
+        if row.email.lower() == email.lower()
+    ]
+    if len(rows) != 1 or rows[0].user_id != account.pk or not rows[0].verified:
+        return None
+    if not account.is_active:
+        return None
+    if account.socialaccount_set.filter(provider=settings.IBERCIVIS_ACCOUNT_PROVIDER).exists():
         return None
     return account
 

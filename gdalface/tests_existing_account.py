@@ -38,6 +38,11 @@ User = get_user_model()
 
 CONNECT_PATH = "/accounts/ibercivis/connect/"
 
+# Other emails that PostgreSQL's `iexact` takes for the arrival's: in
+# PostgreSQL, `UPPER` of U+0131 (dotless i) is `I`, and `UPPER` of U+017F
+# (long s) is `S`.
+TAKEN_FOR_THE_ARRIVAL_S = ("arr\u0131val@lostatnight.invalid", "arrival@lo\u017ftatnight.invalid")
+
 # A second OpenID Connect provider beside the Ibercivis one, served by the same
 # stand-in service. Like the Ibercivis one, it signs nobody in at an email an
 # account here already has.
@@ -156,6 +161,23 @@ class TheOffer(ConnectingCase):
         self.assertRedirects(off, "/accounts/login/", fetch_redirect_response=False)
         self.assertRedirects(on_again, "/accounts/login/", fetch_redirect_response=False)
 
+    def test_an_email_the_database_takes_for_the_account_s_is_not_offered_it(self):
+        for number, other in enumerate(TAKEN_FOR_THE_ARRIVAL_S):
+            with self.subTest(other=other):
+                self.client.logout()
+
+                response = self.arrive(sub=f"other-{number}", email=other)
+
+                self.assert_not_asked(response)
+                self.assertNotEqual(self.client.session.get(SESSION_KEY), str(self.account.pk))
+                self.assertFalse(self.account.socialaccount_set.exists())
+
+    def test_an_account_at_an_email_taken_for_this_one_does_not_stop_the_question(self):
+        for number, other in enumerate(TAKEN_FOR_THE_ARRIVAL_S):
+            self.an_account(other, username=f"other-{number}")
+
+        self.assert_asked(self.arrive())
+
     def test_an_identifier_this_site_has_seen_signs_in_without_being_asked(self):
         SocialAccount.objects.create(
             user=self.account, provider="ibercivis", uid=IBERCIVIS_SAYS["sub"]
@@ -172,6 +194,65 @@ class TheOffer(ConnectingCase):
 
         self.assert_not_asked(response)
         self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(SocialAccount.objects.exists())
+
+
+class WhoIsNotAsked(ConnectingCase):
+    """The arrivals that are refused as before, with the setting on.
+
+    An email is evidence only when both sides confirmed it, and only when it
+    names one account here: an email two accounts hold connects neither,
+    because picking one would pick silently.
+    """
+
+    def assert_refused(self, response):
+        self.assert_not_asked(response)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(SocialAccount.objects.exists())
+
+    def test_an_email_the_sign_in_service_did_not_confirm(self):
+        self.assert_refused(self.arrive(email_verified=False))
+
+    def test_an_email_this_site_never_confirmed(self):
+        EmailAddress.objects.filter(user=self.account).update(verified=False)
+
+        self.assert_refused(self.arrive())
+
+    def test_an_email_two_accounts_hold_in_different_letter_case(self):
+        self.an_account(IBERCIVIS_SAYS["email"].upper(), username="other")
+
+        self.assert_refused(self.arrive())
+
+    def test_an_email_another_account_has_an_address_row_for(self):
+        other = User.objects.create_user(
+            username="other", email="other@lostatnight.invalid", password=PASSWORD
+        )
+        EmailAddress.objects.create(
+            user=other, email=IBERCIVIS_SAYS["email"].upper(), verified=False, primary=False
+        )
+
+        self.assert_refused(self.arrive())
+
+    def test_an_account_that_is_not_active(self):
+        User.objects.filter(pk=self.account.pk).update(is_active=False)
+
+        self.assert_refused(self.arrive())
+
+    def test_an_account_already_connected_to_another_ibercivis_account(self):
+        SocialAccount.objects.create(
+            user=self.account, provider="ibercivis", uid="another-identifier"
+        )
+
+        response = self.arrive()
+
+        self.assert_not_asked(response)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertEqual(SocialAccount.objects.count(), 1)
+
+    def test_an_arrival_into_a_session_already_signed_in(self):
+        self.client.force_login(self.an_account("someone@lostatnight.invalid", username="someone"))
+
+        self.assert_not_asked(self.arrive())
         self.assertFalse(SocialAccount.objects.exists())
 
 
@@ -411,6 +492,19 @@ class TheAnswer(ConnectingCase):
             self.answer("accept")
 
         self.assertFalse(SocialAccount.objects.exists())
+
+    def test_an_identifier_connected_elsewhere_while_the_page_was_open_connects_nothing(self):
+        self.arrive()
+        elsewhere = self.an_account("elsewhere@lostatnight.invalid", username="elsewhere")
+        SocialAccount.objects.create(user=elsewhere, provider="ibercivis", uid=IBERCIVIS_SAYS["sub"])
+
+        self.answer("accept")
+
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertEqual(
+            list(SocialAccount.objects.values_list("user_id", flat=True)), [elsewhere.pk]
+        )
+        self.assertFalse(IbercivisAccountConnection.objects.exists())
 
     def test_an_email_unconfirmed_while_the_page_was_open_connects_nothing(self):
         self.arrive()
