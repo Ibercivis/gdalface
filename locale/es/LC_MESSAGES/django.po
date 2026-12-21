@@ -4072,3 +4072,53 @@ msgstr "Sigue funcionando."
 #: user_profile/templates/user.html
 msgid "Ibercivis account"
 msgstr "Cuenta de Ibercivis"
+
+#: templates/account/connect_existing_account.html
+msgid "Connect your account"
+msgstr "Conecta tu cuenta"
+
+#: templates/account/connect_existing_account.html
+msgid "Your account was not connected"
+msgstr "Tu cuenta no se ha conectado"
+
+#: templates/account/connect_existing_account.html
+msgid "Back to sign in"
+msgstr "Volver a iniciar sesión"
+
+#: templates/account/connect_existing_account.html
+msgid "Connect your account?"
+msgstr "¿Conectar tu cuenta?"
+
+#: templates/account/connect_existing_account.html
+#, python-format
+msgid "This site already has an account with %(email)s. Connect it to your Ibercivis account to sign in to it that way from now on, with everything it already holds: your georeferencing, your statistics and your profile."
+msgstr "Este sitio ya tiene una cuenta con %(email)s. Conéctala a tu cuenta de Ibercivis para entrar en ella así a partir de ahora, con todo lo que ya contiene: tus georreferenciaciones, tus estadísticas y tu perfil."
+
+#: templates/account/connect_existing_account.html
+#, python-format
+msgid "By connecting it you accept this site's <a href=\"%(terms_url)s\" target=\"_blank\" rel=\"noopener\">terms of use</a> and its <a href=\"%(privacy_url)s\" target=\"_blank\" rel=\"noopener\">privacy policy</a>."
+msgstr "Al conectarla aceptas los <a href=\"%(terms_url)s\" target=\"_blank\" rel=\"noopener\">términos de uso</a> y la <a href=\"%(privacy_url)s\" target=\"_blank\" rel=\"noopener\">política de privacidad</a> de este sitio."
+
+#: templates/account/connect_existing_account.html
+msgid "If you do not accept, nothing changes: you are not signed in, that account stays as it is, and no second account is made."
+msgstr "Si no aceptas, no cambia nada: no inicias sesión, esa cuenta se queda como está y no se crea una segunda cuenta."
+
+#: templates/account/connect_existing_account.html
+msgid "Connect my account"
+msgstr "Conectar mi cuenta"
+
+#: templates/account/connect_existing_account.html
+msgid "No, thanks"
+msgstr "No, gracias"
+
+#: gdalface/existing_account.py
+msgid "Nothing has changed: you are not signed in, the account with that email address stays as it is, and no second account has been made."
+msgstr "No ha cambiado nada: no has iniciado sesión, la cuenta con esa dirección de correo se queda como está y no se ha creado una segunda cuenta."
+
+#: gdalface/existing_account.py
+msgid "The account could not be connected, and nothing has changed. Sign in with your Ibercivis account again to be asked again."
+msgstr "No se ha podido conectar la cuenta y no ha cambiado nada. Vuelve a iniciar sesión con tu cuenta de Ibercivis para que se te pregunte de nuevo."
+
+#: gdalface/adapters.py
+msgid "An Ibercivis account cannot be removed here."
+msgstr "Una cuenta de Ibercivis no se puede quitar aquí."

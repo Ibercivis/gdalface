@@ -11,6 +11,9 @@ callback's own view and allauth's whole flow run as they do for real.
 # pylint: disable=missing-function-docstring
 
 import re
+import shutil
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
@@ -19,7 +22,10 @@ from allauth.account.models import EmailAddress
 from allauth.socialaccount.models import SocialAccount
 from django.contrib.auth import SESSION_KEY, get_user_model
 from django.core import mail
-from django.test import override_settings
+from django.conf import settings
+from django.test import SimpleTestCase, override_settings
+from django.utils import translation
+from django.utils.translation import gettext
 
 from gdalface import existing_account
 from gdalface.tests_ibercivis_account import (
@@ -32,11 +38,13 @@ from gdalface.tests_ibercivis_account import (
     an_id_token,
     the_sign_in_service,
 )
+from gdalface.tests_signup_page_in_spanish import compile_spanish_into, marked_strings
 from user_profile.models import IbercivisAccountConnection, UserProfile
 
 User = get_user_model()
 
 CONNECT_PATH = "/accounts/ibercivis/connect/"
+CONNECT_PAGE = Path(settings.BASE_DIR) / "templates" / "account" / "connect_existing_account.html"
 
 # Other emails that PostgreSQL's `iexact` takes for the arrival's: in
 # PostgreSQL, `UPPER` of U+0131 (dotless i) is `I`, and `UPPER` of U+017F
@@ -558,3 +566,23 @@ class TheAnswer(ConnectingCase):
 
         self.assertNotIn(SESSION_KEY, self.client.session)
         self.assertFalse(SocialAccount.objects.exists())
+
+
+class ThePageInSpanish(SimpleTestCase):
+    """A visitor who reads Spanish is asked in Spanish.
+
+    The same check `gdalface/tests_signup_page_in_spanish.py` makes for the
+    closed sign-up page, which says why it compiles a copy of the catalogue.
+    """
+
+    def test_every_string_the_page_marks_has_a_spanish_translation(self):
+        if shutil.which("msgfmt") is None:
+            self.skipTest("no msgfmt here, so no catalogue can be compiled")
+        marked = marked_strings(CONNECT_PAGE)
+        self.assertNotEqual(marked, [])
+        with TemporaryDirectory() as directory:
+            compile_spanish_into(directory)
+            with override_settings(LOCALE_PATHS=[directory]):
+                with translation.override("es"):
+                    in_english = [s for s in marked if gettext(s) == s]
+        self.assertEqual(in_english, [])
