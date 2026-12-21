@@ -115,3 +115,26 @@ class ApiToken(models.Model):
 
     def __str__(self):
         return f'{self.user_id}:{self.prefix}…'
+
+
+class IbercivisAccountConnection(models.Model):
+    """The acceptance that connected an Ibercivis account to an account this
+    site already held.
+
+    One row per account connected that way, never for an account the
+    Ibercivis sign-in made, and deleted with the connection it records.
+    `wording` is the version of the text the visitor was shown
+    (`gdalface.existing_account.WORDING_VERSION`), which is what makes the
+    acceptance readable after that text changes.
+    """
+    social_account = models.OneToOneField(
+        'socialaccount.SocialAccount',
+        on_delete=models.CASCADE,
+        primary_key=True,
+        related_name='connection_acceptance',
+    )
+    accepted_at = models.DateTimeField(auto_now_add=True)
+    wording = models.CharField(max_length=64)
+
+    def __str__(self):
+        return f'{self.social_account_id}: {self.wording}'

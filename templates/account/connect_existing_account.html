@@ -103,8 +103,18 @@
                 {% comment %}
                     gdalface/existing_account.py says what this page asks and
                     what each answer does. `wording` names the version of this
-                    text: change it with any change to the text.
+                    text: change it with any change to the text. `question`
+                    identifies this question, so an answer to an older one
+                    connects nothing. `outcome` is set after an answer that
+                    signed nobody in.
                 {% endcomment %}
+                {% if outcome %}
+                <h1>{% trans "Your account was not connected" %}</h1>
+                <p class="ds-login__sub">{{ outcome }}</p>
+                <div class="ds-connect__answers">
+                    <a href="{% url 'account_login' %}" class="ds-btn ds-btn--primary ds-btn--lg">{% trans "Back to sign in" %}</a>
+                </div>
+                {% else %}
                 <h1>{% trans "Connect your account?" %}</h1>
                 <p class="ds-login__sub">
                     {% blocktranslate %}This site already has an account with {{ email }}. Connect it to your Ibercivis account to sign in to it that way from now on, with everything it already holds: your georeferencing, your statistics and your profile.{% endblocktranslate %}
@@ -120,6 +130,7 @@
                 <form method="post" action="{% url 'ibercivis_connect_existing_account' %}" class="ds-connect__answers">
                     {% csrf_token %}
                     <input type="hidden" name="wording" value="{{ wording }}">
+                    <input type="hidden" name="question" value="{{ question }}">
                     <button type="submit" name="answer" value="accept" class="ds-btn ds-btn--primary ds-btn--lg">
                         {% trans "Connect my account" %}
                     </button>
@@ -127,6 +138,7 @@
                         {% trans "No, thanks" %}
                     </button>
                 </form>
+                {% endif %}
             </div>
         </div>
     </div>

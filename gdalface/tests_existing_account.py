@@ -10,6 +10,7 @@ callback's own view and allauth's whole flow run as they do for real.
 # say the same thing twice.
 # pylint: disable=missing-function-docstring
 
+import re
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
@@ -20,8 +21,10 @@ from django.contrib.auth import SESSION_KEY, get_user_model
 from django.core import mail
 from django.test import override_settings
 
+from gdalface import existing_account
 from gdalface.tests_ibercivis_account import (
     IBERCIVIS_ACCOUNT,
+    IBERCIVIS_DISCOVERY,
     IBERCIVIS_SAYS,
     IBERCIVIS_SIGN_IN_PATH,
     PASSWORD,
@@ -29,10 +32,25 @@ from gdalface.tests_ibercivis_account import (
     an_id_token,
     the_sign_in_service,
 )
+from user_profile.models import IbercivisAccountConnection, UserProfile
 
 User = get_user_model()
 
 CONNECT_PATH = "/accounts/ibercivis/connect/"
+
+# A second OpenID Connect provider beside the Ibercivis one, served by the same
+# stand-in service. Like the Ibercivis one, it signs nobody in at an email an
+# account here already has.
+ANOTHER_PROVIDER_TOO = {
+    "openid_connect": {
+        **IBERCIVIS_ACCOUNT["openid_connect"],
+        "APPS": [
+            *IBERCIVIS_ACCOUNT["openid_connect"]["APPS"],
+            {**IBERCIVIS_ACCOUNT["openid_connect"]["APPS"][0],
+             "provider_id": "elsewhere", "name": "Elsewhere", "client_id": "elsewhere"},
+        ],
+    }
+}
 
 
 @override_settings(SOCIALACCOUNT_PROVIDERS=IBERCIVIS_ACCOUNT, IBERCIVIS_ACCOUNT_ONLY=True)
@@ -50,16 +68,20 @@ class ConnectingCase(SignInCase):
 
     def arrive(self, **claims):
         """Out to the sign-in service and back, as a browser does."""
+        return self.arrive_with(an_id_token(**claims))
+
+    def arrive_with(self, id_token, provider_id="ibercivis"):
+        """The same, with the ID token given, through the provider named."""
         with mock.patch.object(
             requests.Session,
             "request",
             autospec=True,
-            side_effect=the_sign_in_service(an_id_token(**claims)),
+            side_effect=the_sign_in_service(id_token),
         ):
-            out = self.client.get(IBERCIVIS_SIGN_IN_PATH)
+            out = self.client.get(f"/accounts/oidc/{provider_id}/login/")
             state = parse_qs(urlparse(out["Location"]).query)["state"][0]
             return self.client.get(
-                "/accounts/oidc/ibercivis/login/callback/",
+                f"/accounts/oidc/{provider_id}/login/callback/",
                 {"code": "a-code", "state": state},
             )
 
@@ -115,6 +137,25 @@ class TheOffer(ConnectingCase):
 
         self.assertIn("no-store", page["Cache-Control"])
 
+    def test_a_session_signed_in_since_the_question_is_not_shown_it(self):
+        self.arrive()
+        self.client.force_login(self.an_account("someone@lostatnight.invalid", username="someone"))
+
+        page = self.client.get(CONNECT_PATH)
+
+        self.assertRedirects(page, "/accounts/login/", fetch_redirect_response=False)
+        self.assertNotIn(existing_account.PENDING, self.client.session)
+
+    def test_with_the_setting_turned_off_since_the_question_is_dropped(self):
+        self.arrive()
+        with self.settings(IBERCIVIS_ACCOUNT_ONLY=False):
+            off = self.client.get(CONNECT_PATH)
+
+        on_again = self.client.get(CONNECT_PATH)
+
+        self.assertRedirects(off, "/accounts/login/", fetch_redirect_response=False)
+        self.assertRedirects(on_again, "/accounts/login/", fetch_redirect_response=False)
+
     def test_an_identifier_this_site_has_seen_signs_in_without_being_asked(self):
         SocialAccount.objects.create(
             user=self.account, provider="ibercivis", uid=IBERCIVIS_SAYS["sub"]
@@ -130,5 +171,252 @@ class TheOffer(ConnectingCase):
         response = self.arrive()
 
         self.assert_not_asked(response)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(SocialAccount.objects.exists())
+
+
+class TheAnswer(ConnectingCase):
+    """What each answer on the page does."""
+
+    def answer(self, answer, wording=existing_account.WORDING_VERSION, question=None):
+        """Post an answer, by default to the question the session holds now."""
+        if question is None:
+            question = self.client.session.get(existing_account.PENDING, {}).get("question", "")
+        return self.client.post(
+            CONNECT_PATH, {"answer": answer, "wording": wording, "question": question}
+        )
+
+    def question_on_the_page(self):
+        page = self.client.get(CONNECT_PATH)
+        return re.search(r'name="question" value="([^"]+)"', page.content.decode()).group(1)
+
+    def test_the_page_takes_no_other_method_than_get_and_post(self):
+        self.arrive()
+
+        response = self.client.put(CONNECT_PATH)
+
+        self.assertEqual(response.status_code, 405)
+        self.assertFalse(SocialAccount.objects.exists())
+
+    def test_accepting_signs_in_to_the_account_already_here(self):
+        self.arrive()
+
+        self.answer("accept")
+
+        self.assertEqual(int(self.client.session[SESSION_KEY]), self.account.pk)
+
+    def test_accepting_connects_the_identifier_to_that_account(self):
+        self.arrive()
+
+        self.answer("accept")
+
+        self.assertEqual(
+            list(SocialAccount.objects.values_list("user_id", "provider", "uid")),
+            [(self.account.pk, "ibercivis", IBERCIVIS_SAYS["sub"])],
+        )
+
+    def test_accepting_re_keys_nothing_and_keeps_the_password(self):
+        profile = UserProfile.objects.get(user=self.account).pk
+        password = self.account.password
+        self.arrive()
+
+        self.answer("accept")
+
+        self.assertEqual(User.objects.count(), 1)
+        self.assertEqual(UserProfile.objects.get(user=self.account).pk, profile)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.password, password)
+
+    def test_accepting_records_the_acceptance_and_the_text_shown(self):
+        self.arrive()
+
+        self.answer("accept")
+
+        [accepted] = IbercivisAccountConnection.objects.all()
+        self.assertEqual(accepted.social_account.user_id, self.account.pk)
+        self.assertEqual(accepted.wording, existing_account.WORDING_VERSION)
+
+    def test_a_second_accept_of_the_same_question_signs_in_too(self):
+        # A double click sends the answer twice. The second request read the
+        # session before the first one changed it, so it still has the question.
+        self.arrive()
+        asked = self.client.session[existing_account.PENDING]
+        self.answer("accept")
+        self.client.logout()
+        session = self.client.session
+        session[existing_account.PENDING] = asked
+        session.save()
+
+        self.answer("accept")
+
+        self.assertEqual(int(self.client.session[SESSION_KEY]), self.account.pk)
+        self.assertEqual(SocialAccount.objects.count(), 1)
+        self.assertEqual(IbercivisAccountConnection.objects.count(), 1)
+
+    def test_after_accepting_the_next_sign_in_is_not_asked_again(self):
+        self.arrive()
+        self.answer("accept")
+        self.client.logout()
+
+        response = self.arrive()
+
+        self.assert_not_asked(response)
+        self.assertEqual(int(self.client.session[SESSION_KEY]), self.account.pk)
+
+    def test_after_accepting_signing_out_ends_at_the_sign_in_service_too(self):
+        self.arrive()
+        self.answer("accept")
+
+        response = self.client.post("/accounts/logout/")
+
+        self.assertTrue(
+            response["Location"].startswith(IBERCIVIS_DISCOVERY["end_session_endpoint"])
+        )
+
+    def test_a_later_ibercivis_arrival_drops_a_question_left_unanswered(self):
+        self.arrive()
+        self.arrive(sub="somebody-else", email_verified=False)
+
+        self.answer("accept")
+
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(SocialAccount.objects.exists())
+
+    @override_settings(SOCIALACCOUNT_PROVIDERS=ANOTHER_PROVIDER_TOO)
+    def test_another_provider_s_sign_in_leaves_the_question_s_sign_out_as_it_was(self):
+        asked_with = an_id_token()
+        self.arrive_with(asked_with)
+        # Refused, so nobody is signed in when its callback is done.
+        self.arrive_with(an_id_token(aud="elsewhere"), provider_id="elsewhere")
+        self.answer("accept")
+
+        response = self.client.post("/accounts/logout/")
+
+        self.assertEqual(
+            parse_qs(urlparse(response["Location"]).query)["id_token_hint"], [asked_with]
+        )
+
+    def test_accepting_on_a_page_whose_question_a_later_sign_in_replaced_connects_nothing(self):
+        # Two tabs: the first one shows this email, and the second sign-in then
+        # asks about another account.
+        self.arrive()
+        shown_first = self.question_on_the_page()
+        self.an_account("other@lostatnight.invalid", username="other")
+        self.arrive(sub="another-identifier", email="other@lostatnight.invalid")
+
+        self.answer("accept", question=shown_first)
+
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(SocialAccount.objects.exists())
+
+    def test_declining_writes_nothing_and_signs_nobody_in(self):
+        self.arrive()
+
+        self.answer("decline")
+
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(SocialAccount.objects.exists())
+        self.assertFalse(IbercivisAccountConnection.objects.exists())
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_declining_says_that_nothing_has_changed(self):
+        self.arrive()
+
+        page = self.answer("decline")
+
+        self.assertContains(page, "Nothing has changed")
+
+    def test_declining_leaves_no_question_to_answer_later(self):
+        self.arrive()
+        self.answer("decline")
+
+        self.answer("accept")
+
+        self.assertFalse(SocialAccount.objects.exists())
+
+    def test_a_question_left_too_long_connects_nothing(self):
+        asked_at = existing_account.now()
+        self.arrive()
+
+        with mock.patch.object(
+            existing_account, "now", return_value=asked_at + existing_account.ANSWER_WITHIN + 1
+        ):
+            self.answer("accept")
+
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(SocialAccount.objects.exists())
+
+    def test_accepting_too_late_says_that_the_account_was_not_connected(self):
+        asked_at = existing_account.now()
+        self.arrive()
+
+        with mock.patch.object(
+            existing_account, "now", return_value=asked_at + existing_account.ANSWER_WITHIN + 1
+        ):
+            page = self.answer("accept")
+
+        self.assertContains(page, "could not be connected")
+
+    def test_opening_the_page_too_late_drops_the_question(self):
+        asked_at = existing_account.now()
+        self.arrive()
+
+        with mock.patch.object(
+            existing_account, "now", return_value=asked_at + existing_account.ANSWER_WITHIN + 1
+        ):
+            page = self.client.get(CONNECT_PATH)
+
+        self.assertRedirects(page, "/accounts/login/", fetch_redirect_response=False)
+        self.assertNotIn(existing_account.PENDING, self.client.session)
+
+    def test_an_answer_to_another_version_of_the_text_connects_nothing(self):
+        self.arrive()
+
+        self.answer("accept", wording="an-older-text")
+
+        self.assertFalse(SocialAccount.objects.exists())
+
+    def test_a_question_asked_before_the_text_changed_is_not_shown(self):
+        self.arrive()
+
+        with mock.patch.object(existing_account, "WORDING_VERSION", "a-newer-text"):
+            page = self.client.get(CONNECT_PATH)
+
+        self.assertRedirects(page, "/accounts/login/", fetch_redirect_response=False)
+        self.assertNotIn(existing_account.PENDING, self.client.session)
+
+    def test_an_answer_shown_the_old_text_after_it_changed_connects_nothing(self):
+        self.arrive()
+
+        with mock.patch.object(existing_account, "WORDING_VERSION", "a-newer-text"):
+            self.answer("accept")
+
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(SocialAccount.objects.exists())
+
+    def test_a_session_signed_in_since_the_question_cannot_accept_it(self):
+        self.arrive()
+        someone = self.an_account("someone@lostatnight.invalid", username="someone")
+        self.client.force_login(someone)
+
+        self.answer("accept")
+
+        self.assertFalse(SocialAccount.objects.exists())
+        self.assertEqual(int(self.client.session[SESSION_KEY]), someone.pk)
+
+    def test_with_the_setting_turned_off_since_the_question_accepting_connects_nothing(self):
+        self.arrive()
+
+        with self.settings(IBERCIVIS_ACCOUNT_ONLY=False):
+            self.answer("accept")
+
+        self.assertFalse(SocialAccount.objects.exists())
+
+    def test_an_email_unconfirmed_while_the_page_was_open_connects_nothing(self):
+        self.arrive()
+        EmailAddress.objects.filter(user=self.account).update(verified=False)
+
+        self.answer("accept")
+
         self.assertNotIn(SESSION_KEY, self.client.session)
         self.assertFalse(SocialAccount.objects.exists())

@@ -21,15 +21,33 @@ out goes) waits in the session and nowhere else. A visitor who walks away
 leaves nothing behind but that session.
 """
 
+import secrets
 import time
 
 from allauth.account.models import EmailAddress
 from allauth.core.exceptions import ImmediateHttpResponse
+from allauth.socialaccount.models import SocialAccount, SocialLogin
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
+from django.utils.translation import gettext_lazy as _
+
+from user_profile.models import IbercivisAccountConnection
 
 User = get_user_model()
+
+# What the sign-in page says after declining.
+DECLINED = _(
+    "Nothing has changed: you are not signed in, the account with that email "
+    "address stays as it is, and no second account has been made."
+)
+
+# What it says when an answer can no longer connect the account.
+NOT_CONNECTED = _(
+    "The account could not be connected, and nothing has changed. Sign in "
+    "with your Ibercivis account again to be asked again."
+)
 
 # Where, in the session, the question waits for its answer.
 PENDING = "ibercivis_existing_account"
@@ -87,10 +105,15 @@ def offer(request, sociallogin):
     allauth calls this through `SocialAccountAdapter.pre_social_login`, before
     it decides between signing somebody in and signing them up. An Ibercivis
     account this site has already seen is not asked: it signs in as before.
+
+    Every Ibercivis arrival first drops a question an earlier one left
+    unanswered in this session. Only the arrival that asks may be answered.
     """
+    if sociallogin.account.provider != settings.IBERCIVIS_ACCOUNT_PROVIDER:
+        return
+    forget(request)
     if (
-        sociallogin.account.provider != settings.IBERCIVIS_ACCOUNT_PROVIDER
-        or not connects_existing_accounts()
+        not connects_existing_accounts()
         or sociallogin.is_existing
         or request.user.is_authenticated
     ):
@@ -106,6 +129,7 @@ def offer(request, sociallogin):
         "account": account.pk,
         "email": account.email,
         "wording": WORDING_VERSION,
+        "question": secrets.token_urlsafe(16),
         "asked_at": now(),
     }
     setattr(request, ASKED_NOW, True)
@@ -118,8 +142,16 @@ def question(request):
 
 
 def answerable(asked):
-    """Whether the question was asked less than `ANSWER_WITHIN` seconds ago."""
-    return now() - asked.get("asked_at", 0) <= ANSWER_WITHIN
+    """Whether the question was asked less than `ANSWER_WITHIN` seconds ago,
+    with the text the page shows now.
+
+    A deploy can change `WORDING_VERSION` while a question waits. The page
+    would then show the new text, and the acceptance would record the old one.
+    """
+    return (
+        now() - asked.get("asked_at", 0) <= ANSWER_WITHIN
+        and asked.get("wording") == WORDING_VERSION
+    )
 
 
 def pending(request):
@@ -128,6 +160,69 @@ def pending(request):
     if not asked or not answerable(asked):
         return None
     return asked
+
+
+def forget(request):
+    """Drop the question from the session, whatever the answer was."""
+    request.session.pop(PENDING, None)
+
+
+def connect(request, asked, wording, question):
+    """Connect the account the question named, and record the acceptance.
+
+    Returns the sign-in allauth was completing, for allauth to finish now
+    that the account is connected, or None if it can no longer be connected.
+    This site's half is held to its conditions again, under a lock on the
+    account: while the page was open, the email may have changed hands or been
+    unconfirmed. The sign-in service's half was read when the question was
+    asked, the only time this site holds an ID token.
+
+    `wording` is the version the visitor's answer came with. Any other version
+    than the question's is not what they were shown.
+
+    `question` is the value the page sent with the answer. A later Ibercivis
+    sign-in in another tab replaces the question in the session. The first
+    tab then sends the old value, and its answer connects nothing: it showed
+    another email.
+    """
+    if (
+        not connects_existing_accounts()
+        or not answerable(asked)
+        or wording != asked["wording"]
+        or question != asked.get("question")
+        or request.user.is_authenticated
+    ):
+        return None
+    sociallogin = SocialLogin.deserialize(asked["sociallogin"])
+    with transaction.atomic():
+        account = User.objects.select_for_update().filter(pk=asked["account"]).first()
+        if account is None:
+            return None
+        # A double click sends the same answer twice, and the first one has
+        # connected the account. The second signs in to it, as the first did.
+        if account.socialaccount_set.filter(
+            provider=sociallogin.account.provider, uid=sociallogin.account.uid
+        ).exists():
+            return sociallogin
+        if account_to_connect(asked["email"]) != account:
+            return None
+        # The lock is on the account, not on the Ibercivis identifier, so two
+        # answers for one identifier to two accounts can both get this far.
+        # The unique `(provider, uid)` on the table decides between them.
+        try:
+            with transaction.atomic():
+                social_account = SocialAccount.objects.create(
+                    user=account,
+                    provider=sociallogin.account.provider,
+                    uid=sociallogin.account.uid,
+                    extra_data=sociallogin.account.extra_data,
+                )
+        except IntegrityError:
+            return None
+        IbercivisAccountConnection.objects.create(
+            social_account=social_account, wording=asked["wording"]
+        )
+    return sociallogin
 
 
 def keep_sign_out_url(request, sign_out_url):

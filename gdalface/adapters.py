@@ -22,6 +22,7 @@ from urllib.parse import urlencode
 
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
+from allauth.socialaccount.helpers import complete_social_login
 from allauth.socialaccount.models import SocialApp
 from allauth.socialaccount.providers.oauth2.views import OAuth2CallbackView
 from allauth.socialaccount.providers.openid_connect.views import (
@@ -31,6 +32,7 @@ from allauth.utils import build_absolute_uri
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
 
 from gdalface import existing_account
 
@@ -156,17 +158,57 @@ def openid_connect_callback(request, provider_id):
 
 
 @never_cache
+@require_http_methods(["GET", "POST"])
 def connect_existing_account(request):
     """The page that asks whether to connect the account this site holds at
     the email somebody arrived from Ibercivis with.
 
-    The browser keeps no copy of it, because it shows that email.
+    The browser keeps no copy of it, because it shows that email. A session
+    that signed in since the question was asked, or a site that turned the
+    setting off since, is not shown it: the question is dropped instead.
     """
-    asked = existing_account.pending(request)
+    if request.method == "GET":
+        asked = existing_account.pending(request)
+        if (
+            asked is None
+            or request.user.is_authenticated
+            or not existing_account.connects_existing_accounts()
+        ):
+            existing_account.forget(request)
+            return redirect("account_login")
+        return render(
+            request,
+            "account/connect_existing_account.html",
+            {
+                "email": asked["email"],
+                "wording": asked["wording"],
+                "question": asked["question"],
+            },
+        )
+    # Answered too late is still an answer, and `connect` refuses it, so the
+    # page can say that nothing was connected.
+    asked = existing_account.question(request)
+    existing_account.forget(request)
     if asked is None:
         return redirect("account_login")
-    return render(
-        request,
-        "account/connect_existing_account.html",
-        {"email": asked["email"], "wording": asked["wording"]},
+    if request.POST.get("answer") != "accept":
+        return render(
+            request,
+            "account/connect_existing_account.html",
+            {"outcome": existing_account.DECLINED},
+        )
+    sociallogin = existing_account.connect(
+        request, asked, request.POST.get("wording"), request.POST.get("question")
     )
+    if sociallogin is None:
+        return render(
+            request,
+            "account/connect_existing_account.html",
+            {"outcome": existing_account.NOT_CONNECTED},
+        )
+    # The account is connected now, so allauth finds it and signs in to it as
+    # it does for any Ibercivis account it has seen before.
+    response = complete_social_login(request, sociallogin)
+    if asked.get("sign_out_url") and request.user.is_authenticated:
+        request.session[PROVIDER_SIGN_OUT_URL] = asked["sign_out_url"]
+    return response
