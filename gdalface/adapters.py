@@ -11,6 +11,11 @@ end that one too, or the next press of the Ibercivis button signs whoever is at
 the keyboard straight back in. allauth signs in through OpenID Connect but has
 nothing for signing out of the provider, so `ProviderSignOutKeepingAdapter` and
 `openid_connect_callback` do it.
+
+The third is an arrival from Ibercivis at the email of an account this site
+already holds, which can be asked whether to connect the two:
+`SocialAccountAdapter.pre_social_login` and `connect_existing_account`. What
+they ask, and when, is in `gdalface/existing_account.py`.
 """
 
 from urllib.parse import urlencode
@@ -24,6 +29,10 @@ from allauth.socialaccount.providers.openid_connect.views import (
 )
 from allauth.utils import build_absolute_uri
 from django.http import Http404
+from django.shortcuts import redirect, render
+from django.views.decorators.cache import never_cache
+
+from gdalface import existing_account
 
 # Where, in the session, the address that signs the person out of the provider
 # they arrived from is kept. Signing out here empties the session, so it lasts
@@ -63,15 +72,26 @@ class AccountAdapter(DefaultAccountAdapter):
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
     """Signing in with an Ibercivis account, which does create accounts.
 
-    This class exists only to say so. allauth's own social adapter answers
-    `is_open_for_signup` by asking the account adapter above, which says no —
-    so without this, closing the local sign-up form would also close the one
-    way in that remains, and the site would accept nobody new at all.
+    allauth's own social adapter answers `is_open_for_signup` by asking the
+    account adapter above, which says no. Without this class, closing the local
+    sign-up form would also close the one way in that remains, and the site
+    would accept nobody new at all.
+
+    It also asks first, before it connects an Ibercivis account to an account
+    this site already has.
     """
 
     def is_open_for_signup(self, request, sociallogin):
         """Yes: arriving from Ibercivis is how an account is made now."""
         return True
+
+    def pre_social_login(self, request, sociallogin):
+        """Ask first, when the arrival is at the email of an account here.
+
+        `gdalface/existing_account.py` says when it asks. Otherwise allauth
+        goes on as it always did.
+        """
+        existing_account.offer(request, sociallogin)
 
 
 class ProviderSignOutKeepingAdapter(OpenIDConnectOAuth2Adapter):
@@ -112,11 +132,15 @@ def openid_connect_callback(request, provider_id):
 
     allauth builds its adapter inside its own view, so the only way to use
     another is to answer the callback address first: `gdalface/urls.py` routes
-    it here. The address is kept for an ID token allauth accepted, and only if
-    somebody is signed in when the callback is done. That person may be one
-    who was already signed in here and whose Ibercivis sign-in was then
-    turned away; the session at the service still exists, so their sign-out
-    ends it too.
+    it here.
+
+    The sign-out address is kept only for an ID token allauth accepted. If
+    somebody is signed in when the callback is done, the address goes in the
+    session. That person may be one who was already signed in here and whose
+    Ibercivis sign-in was then turned away; the session at the service still
+    exists, so their sign-out ends it too. If nobody is signed in because the
+    site asks whether to connect an existing account, the address waits with
+    that question until the person accepts.
     """
     adapter = ProviderSignOutKeepingAdapter(request, provider_id)
     try:
@@ -126,4 +150,23 @@ def openid_connect_callback(request, provider_id):
         raise Http404 from unknown
     if adapter.sign_out_url and request.user.is_authenticated:
         request.session[PROVIDER_SIGN_OUT_URL] = adapter.sign_out_url
+    elif adapter.sign_out_url:
+        existing_account.keep_sign_out_url(request, adapter.sign_out_url)
     return response
+
+
+@never_cache
+def connect_existing_account(request):
+    """The page that asks whether to connect the account this site holds at
+    the email somebody arrived from Ibercivis with.
+
+    The browser keeps no copy of it, because it shows that email.
+    """
+    asked = existing_account.pending(request)
+    if asked is None:
+        return redirect("account_login")
+    return render(
+        request,
+        "account/connect_existing_account.html",
+        {"email": asked["email"], "wording": asked["wording"]},
+    )
