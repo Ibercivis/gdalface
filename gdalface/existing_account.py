@@ -6,10 +6,8 @@ Somebody arriving from Ibercivis with the email of one of this site's accounts
 is asked first, on a page of this site's own. Without this, allauth refuses
 them: the email is one account here, and it belongs to whoever registered it.
 
-Off unless `IBERCIVIS_ACCOUNT_ONLY` is set. That setting is the one for the day
-this site's own sign-in closes, and today it turns on only what this module
-does: the password form, Google and the password reset do not read it yet.
-Off, the refusal is the whole behaviour, as before.
+Off unless `IBERCIVIS_ACCOUNT_ONLY` is set. While it is off, the refusal is the
+whole behaviour, as before. LOCAL-DEV.md says what else that setting is for.
 
 This is not allauth's own "email authentication", which the provider's settings
 keep off: that signs in on a matching email with no question asked, and wipes
