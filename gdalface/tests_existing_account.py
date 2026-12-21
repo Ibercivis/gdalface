@@ -256,6 +256,50 @@ class WhoIsNotAsked(ConnectingCase):
         self.assertFalse(SocialAccount.objects.exists())
 
 
+class OnlyThePageConnects(ConnectingCase):
+    """The page is the one way an Ibercivis account joins an account here,
+    and once joined it stays."""
+
+    def arrive_to_connect(self):
+        with mock.patch.object(
+            requests.Session,
+            "request",
+            autospec=True,
+            side_effect=the_sign_in_service(an_id_token(email="someone-else@lostatnight.invalid")),
+        ):
+            out = self.client.get(IBERCIVIS_SIGN_IN_PATH, {"process": "connect"})
+            state = parse_qs(urlparse(out["Location"]).query)["state"][0]
+            return self.client.get(
+                "/accounts/oidc/ibercivis/login/callback/",
+                {"code": "a-code", "state": state},
+            )
+
+    def test_a_signed_in_account_cannot_connect_an_ibercivis_account_itself(self):
+        self.client.force_login(self.account)
+
+        self.arrive_to_connect()
+
+        self.assertFalse(SocialAccount.objects.exists())
+
+    @override_settings(IBERCIVIS_ACCOUNT_ONLY=False)
+    def test_nor_with_the_setting_off(self):
+        self.client.force_login(self.account)
+
+        self.arrive_to_connect()
+
+        self.assertFalse(SocialAccount.objects.exists())
+
+    def test_a_signed_in_account_cannot_remove_its_ibercivis_account(self):
+        connected = SocialAccount.objects.create(
+            user=self.account, provider="ibercivis", uid=IBERCIVIS_SAYS["sub"]
+        )
+        self.client.force_login(self.account)
+
+        self.client.post("/accounts/3rdparty/", {"account": connected.pk})
+
+        self.assertTrue(SocialAccount.objects.filter(pk=connected.pk).exists())
+
+
 class TheAnswer(ConnectingCase):
     """What each answer on the page does."""
 

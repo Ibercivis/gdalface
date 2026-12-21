@@ -21,16 +21,21 @@ they ask, and when, is in `gdalface/existing_account.py`.
 from urllib.parse import urlencode
 
 from allauth.account.adapter import DefaultAccountAdapter
+from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.helpers import complete_social_login
 from allauth.socialaccount.models import SocialApp
+from allauth.socialaccount.providers.base import AuthProcess
 from allauth.socialaccount.providers.oauth2.views import OAuth2CallbackView
 from allauth.socialaccount.providers.openid_connect.views import (
     OpenIDConnectOAuth2Adapter,
 )
 from allauth.utils import build_absolute_uri
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
@@ -80,7 +85,8 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
     would accept nobody new at all.
 
     It also asks first, before it connects an Ibercivis account to an account
-    this site already has.
+    this site already has. That page is the only way to connect the two, and
+    nobody can remove the connection afterwards.
     """
 
     def is_open_for_signup(self, request, sociallogin):
@@ -93,7 +99,25 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         `gdalface/existing_account.py` says when it asks. Otherwise allauth
         goes on as it always did.
         """
+        if (
+            sociallogin.account.provider == settings.IBERCIVIS_ACCOUNT_PROVIDER
+            and sociallogin.state.get("process") == AuthProcess.CONNECT
+        ):
+            # The page in `gdalface/existing_account.py` is the one way an
+            # Ibercivis account joins an account here, so this connects
+            # nothing and goes home.
+            raise ImmediateHttpResponse(redirect(settings.LOGIN_REDIRECT_URL))
         existing_account.offer(request, sociallogin)
+
+    def validate_disconnect(self, account, accounts):
+        """An Ibercivis account, once connected, stays connected.
+
+        An account that arrived from Ibercivis has no other way in, and one
+        connected on the page was connected for good.
+        """
+        if account.provider == settings.IBERCIVIS_ACCOUNT_PROVIDER:
+            raise ValidationError(_("An Ibercivis account cannot be removed here."))
+        super().validate_disconnect(account, accounts)
 
 
 class ProviderSignOutKeepingAdapter(OpenIDConnectOAuth2Adapter):
