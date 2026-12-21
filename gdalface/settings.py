@@ -333,6 +333,11 @@ IBERCIVIS_ACCOUNT_ISSUER = config('IBERCIVIS_ACCOUNT_ISSUER', default='')
 # user_profile reads it from here to find the identifier on a profile page.
 IBERCIVIS_ACCOUNT_PROVIDER = 'ibercivis'
 
+# The setting for the day this site's own sign-in closes, with the same name on
+# every Ibercivis site. Off by default. `gdalface/existing_account.py` reads it
+# and says what it switches today; LOCAL-DEV.md says when it is meant to be on.
+IBERCIVIS_ACCOUNT_ONLY = config('IBERCIVIS_ACCOUNT_ONLY', default=False, cast=bool)
+
 if IBERCIVIS_ACCOUNT_ISSUER:
     SOCIALACCOUNT_PROVIDERS['openid_connect'] = {
         # Not allauth's default `openid profile email`: the service allows
