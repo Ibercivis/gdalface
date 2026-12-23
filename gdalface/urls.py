@@ -21,7 +21,7 @@ from rest_framework import permissions
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
 
-from gdalface.adapters import openid_connect_callback
+from gdalface.adapters import connect_existing_account, openid_connect_callback
 
 
 api_schema_view = get_schema_view( # pylint: disable=invalid-name
@@ -46,6 +46,8 @@ urlpatterns = [
     # ID token: signing out needs it (gdalface/adapters.py says why).
     path('accounts/oidc/<str:provider_id>/login/callback/',
          openid_connect_callback),
+    path('accounts/ibercivis/connect/', connect_existing_account,
+         name='ibercivis_connect_existing_account'),
     path('accounts/', include('allauth.urls')),  # Add this for allauth
     path('user-profile/', include('user_profile.urls')),  # Add this for user_profile
     # GDPR / consent endpoints (declared in user_profile.views).

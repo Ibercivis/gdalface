@@ -333,6 +333,10 @@ IBERCIVIS_ACCOUNT_ISSUER = config('IBERCIVIS_ACCOUNT_ISSUER', default='')
 # user_profile reads it from here to find the identifier on a profile page.
 IBERCIVIS_ACCOUNT_PROVIDER = 'ibercivis'
 
+# Off by default. LOCAL-DEV.md says what it switches and when it is meant to be
+# on; `gdalface/existing_account.py` reads it.
+IBERCIVIS_ACCOUNT_ONLY = config('IBERCIVIS_ACCOUNT_ONLY', default=False, cast=bool)
+
 if IBERCIVIS_ACCOUNT_ISSUER:
     SOCIALACCOUNT_PROVIDERS['openid_connect'] = {
         # Not allauth's default `openid profile email`: the service allows
@@ -355,11 +359,10 @@ if IBERCIVIS_ACCOUNT_ISSUER:
                     # an account here, signs into that account -- and allauth
                     # wipes that account's password when it does. That is the
                     # decision this site made for Google, which has worked
-                    # that way for years. It is not made for this provider:
-                    # linking an account that already exists here to an
-                    # Ibercivis account is an act for whoever owns both, not
-                    # something a matching address does by itself. allauth
-                    # reads this key before the global one
+                    # that way for years. It is not made for this provider,
+                    # whose own way is `gdalface/existing_account.py`, which
+                    # asks first. allauth reads this key
+                    # before the global one
                     # (`SocialAccountAdapter.can_authenticate_by_email`), so
                     # Google is untouched.
                     'email_authentication': False,

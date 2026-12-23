@@ -1,0 +1,146 @@
+{% load static %}
+{% load i18n %}
+{% get_current_language as LANGUAGE_CODE %}
+<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lost At Night | {% trans "Connect your account" %}</title>
+    <link rel="icon" href="{% static 'img/logo-lost.png' %}" type="image/png">
+    <link href="{% static 'css/main.css' %}" rel="stylesheet" type="text/css">
+    <style>
+        .ds-login {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            min-height: 100vh;
+            position: relative;
+            overflow: hidden;
+        }
+        .ds-login__brand {
+            padding: 48px 48px 32px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            border-right: 1px solid var(--line);
+            position: relative;
+            background: linear-gradient(135deg, oklch(0.16 0.045 290), oklch(0.12 0.04 285));
+        }
+        .ds-login__form-col {
+            padding: 48px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .ds-login__form-inner {
+            width: 100%;
+            max-width: 360px;
+        }
+        .ds-brand-mark {
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+            text-decoration: none;
+            color: var(--ink-0);
+        }
+        .ds-brand-mark__bubble {
+            width: 44px; height: 44px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .ds-brand-mark__bubble img { display: block; width: 100%; height: 100%; object-fit: contain; }
+        .ds-brand-mark__name {
+            font-size: 14px; font-weight: 700; line-height: 1.1; color: var(--ink-0);
+        }
+        .ds-login h1 {
+            font-size: 28px; font-weight: 700; color: var(--ink-0);
+            margin: 0 0 6px; letter-spacing: -0.01em;
+        }
+        .ds-login__sub { color: var(--ink-1); margin: 0 0 20px; font-size: 14px; line-height: 1.5; }
+        .ds-login__sub a { color: var(--accent); }
+        .ds-connect__note {
+            font-size: 13px; color: var(--ink-2); line-height: 1.6;
+            margin: 0 0 24px;
+        }
+        .ds-connect__answers { display: grid; gap: 10px; }
+        .ds-connect__answers .ds-btn { width: 100%; }
+        /* main.css gives every <button> the accent colour, with !important. */
+        .ds-connect__answers button.ds-btn--ghost {
+            background-color: transparent !important;
+            border-color: var(--line) !important;
+            color: var(--ink-1) !important;
+            font-weight: 500 !important;
+        }
+
+        @media (max-width: 900px) {
+            .ds-login { grid-template-columns: 1fr; }
+            .ds-login__brand {
+                border-right: none;
+                border-bottom: 1px solid var(--line);
+                min-height: auto;
+                padding: 32px 24px;
+            }
+            .ds-login__form-col { padding: 32px 24px; }
+        }
+    </style>
+</head>
+<body>
+    {% include '_ds_icons.html' %}
+
+    <div class="ds-stars" style="z-index:0; opacity:0.5;"></div>
+
+    <div class="ds-login">
+        <div class="ds-login__brand">
+            <a href="/" class="ds-brand-mark">
+                <span class="ds-brand-mark__bubble"><img src="{% static 'img/logo-lost.png' %}" alt=""></span>
+                <span class="ds-brand-mark__name">Lost at<br>Night</span>
+            </a>
+        </div>
+
+        <div class="ds-login__form-col">
+            <div class="ds-login__form-inner">
+                {% comment %}
+                    gdalface/existing_account.py says what this page asks and
+                    what each answer does. `wording` names the version of this
+                    text: change it with any change to the text. `question`
+                    identifies this question, so an answer to an older one
+                    connects nothing. `outcome` is set after an answer that
+                    signed nobody in.
+                {% endcomment %}
+                {% if outcome %}
+                <h1>{% trans "Your account was not connected" %}</h1>
+                <p class="ds-login__sub">{{ outcome }}</p>
+                <div class="ds-connect__answers">
+                    <a href="{% url 'account_login' %}" class="ds-btn ds-btn--primary ds-btn--lg">{% trans "Back to sign in" %}</a>
+                </div>
+                {% else %}
+                <h1>{% trans "Connect your account?" %}</h1>
+                <p class="ds-login__sub">
+                    {% blocktranslate %}This site already has an account with {{ email }}. Connect it to your Ibercivis account to sign in to it that way from now on, with everything it already holds: your georeferencing, your statistics and your profile.{% endblocktranslate %}
+                </p>
+                {% url 'terms_of_use' as terms_url %}{% url 'privacy_policy' as privacy_url %}
+                <p class="ds-login__sub">
+                    {% blocktranslate %}By connecting it you accept this site's <a href="{{ terms_url }}" target="_blank" rel="noopener">terms of use</a> and its <a href="{{ privacy_url }}" target="_blank" rel="noopener">privacy policy</a>.{% endblocktranslate %}
+                </p>
+                <p class="ds-connect__note">
+                    {% trans "If you do not accept, nothing changes: you are not signed in, that account stays as it is, and no second account is made." %}
+                </p>
+
+                <form method="post" action="{% url 'ibercivis_connect_existing_account' %}" class="ds-connect__answers">
+                    {% csrf_token %}
+                    <input type="hidden" name="wording" value="{{ wording }}">
+                    <input type="hidden" name="question" value="{{ question }}">
+                    <button type="submit" name="answer" value="accept" class="ds-btn ds-btn--primary ds-btn--lg">
+                        {% trans "Connect my account" %}
+                    </button>
+                    <button type="submit" name="answer" value="decline" class="ds-btn ds-btn--ghost ds-btn--lg">
+                        {% trans "No, thanks" %}
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -214,7 +214,8 @@ What it changes in the site:
   is one account on this site, so somebody who already signs in with a password cannot arrive at
   the same address from Ibercivis and be handed a second one: nobody is signed in, nothing is
   created, and allauth writes to the address itself — the only party entitled to know it exists —
-  rather than saying so on screen. `/accounts/signup/` says this, and a case pins it.
+  rather than saying so on screen. `/accounts/signup/` says this, and a case pins it. With
+  `IBERCIVIS_ACCOUNT_ONLY` on, the person is asked first: see the next section.
 
   This is the one place where the Ibercivis provider is configured away from the site's own
   default. `SOCIALACCOUNT_EMAIL_AUTHENTICATION` is `True` here: an address a provider affirms,
@@ -222,8 +223,8 @@ What it changes in the site:
   account's password when it does. That is the decision this site made for Google, which has
   worked that way for years, and nothing changes it. It is not extended to this provider:
   `'email_authentication': False` sits in the provider's own `settings` block, which allauth reads
-  before the global one. Linking an account that already exists here to an Ibercivis account is an
-  act for whoever owns both, not something a matching address does by itself.
+  before the global one. An account that already exists here joins an Ibercivis account only
+  when its owner accepts, on the page in the next section.
 - **Nothing anonymous changes.** Measured on 19 November 2026 against `main`'s latest commit:
   `/`, `/gettask`, `/contact`, `/ranking/`, `GET /api/v1/image/` and `GET /api/v1/geoattempt/`
   answer without an account, `/api/v1/geoattempts-calendar/` answers 403 as it always did, and
@@ -233,8 +234,45 @@ What it changes in the site:
   route and no token endpoint, and no `dj-rest-auth` or equivalent is installed. So closing the
   form closes the only door there was.
 
-The cases are in `gdalface/tests_ibercivis_account.py`, `gdalface/tests_session_lifetime.py`,
-`user_profile/tests.py` and `gdalface/tests_signup_page_in_spanish.py`:
+### Connecting an account the site already holds
+
+Built, and **off** unless `IBERCIVIS_ACCOUNT_ONLY` is set. That setting is the one for the day this
+site's own sign-in closes, with the same name on every Ibercivis site. Today it turns on only this
+offer. The password form, Google, the password reset and the sign-up page will read it when their
+closure is built. Until then, the sign-up page still says that an Ibercivis account cannot sign in
+to an account already here.
+`gdalface/existing_account.py` is the code.
+
+With the setting on, somebody who arrives from Ibercivis with the email of an account here is not
+refused at once. The site sends them to `/accounts/ibercivis/connect/`, which asks whether to
+connect that account to their Ibercivis account.
+
+- **Accepting** connects the two and signs in to the account that was already here. Nothing about
+  the account changes, so its profile, its georeferencing and its statistics stay where they were,
+  and so does its password. The acceptance is a row in `IbercivisAccountConnection`, with the
+  version of the text that was shown.
+- **Declining** writes nothing. The visitor is not signed in, and no second account is made.
+
+The site asks only when all of these hold:
+
+- the Ibercivis ID token says that the service confirmed the email;
+- this site confirmed it too: allauth's `EmailAddress` row for it is verified;
+- exactly one account holds it, in `auth_user` and in `EmailAddress`, in any letter case;
+- that account is active, and not connected to another Ibercivis account.
+
+Anything else is refused as before. An email this site never confirmed is refused too, with the
+setting on or off. The page is the only way an Ibercivis account joins an account here, and once
+joined it stays: nobody removes it themselves. The page's text is a placeholder
+until the wording the Ibercivis sites share is agreed.
+
+**It is meant to be switched on the day this site's own sign-in closes**, which is one date for
+every Ibercivis site. Do not switch it on in production before then. This stack has no sign-in
+service, so to try the page, set `IBERCIVIS_ACCOUNT_ONLY=true` where the site runs beside one, and
+arrive from Ibercivis with the email of an account here.
+
+The cases are in `gdalface/tests_ibercivis_account.py`, `gdalface/tests_existing_account.py`,
+`gdalface/tests_session_lifetime.py`, `user_profile/tests.py` and
+`gdalface/tests_signup_page_in_spanish.py`:
 
 ```bash
 docker compose -f docker-compose.local.yml exec web python manage.py test
