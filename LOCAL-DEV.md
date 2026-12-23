@@ -238,7 +238,9 @@ What it changes in the site:
 
 Built, and **off** unless `IBERCIVIS_ACCOUNT_ONLY` is set. That setting is the one for the day this
 site's own sign-in closes, with the same name on every Ibercivis site. Today it turns on only this
-offer. The password form, Google and the password reset will read it when their closure is built.
+offer. The password form, Google, the password reset and the sign-up page will read it when their
+closure is built. Until then, the sign-up page still says that an Ibercivis account cannot sign in
+to an account already here.
 `gdalface/existing_account.py` is the code.
 
 With the setting on, somebody who arrives from Ibercivis with the email of an account here is not
